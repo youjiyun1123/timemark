@@ -1,0 +1,43 @@
+# Flutter/Dart/Pub
+.dart_tool/
+.packages
+.pub/
+build/
+ios/Runner/Assets.xcassets/LaunchImage.imageset/
+!/ios/Runner/Assets.xcassets/LaunchImage.imageset/Contents.json
+ios/Runner/Assets.xcassets/LaunchImage.imageset/*.png
+ios/Runner/Assets.xcassets/AppIcon.appiconset/
+!/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# Android
+android/app/release/
+android/app/profile/
+android/.gradle
+android/captures
+android/local.properties
+android/gradlew
+android/gradlew.bat
+
+# iOS
+ios/Pods/
+ios/Runner.xcworkspace/xcuserdata/
+ios/Runner.xcodeproj/xcuserdata/
+ios/Runner.xcodeproj/project.xcworkspace/xcuserdata/
+ios/Runner/GeneratedPluginRegistrant.*
+ios/Podfile.lock
+
+# Environment & Config
+.env
+.env.local
+
+# Other
+*.log
+.DS_Store
+/coverage/
