@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../routes/app_routes.dart';
 
@@ -328,21 +329,48 @@ class ProfilePage extends StatelessWidget {
   }
 }
 
-class _StatusBar extends StatelessWidget {
+class _StatusBar extends StatefulWidget {
   const _StatusBar();
 
   @override
-  Widget build(BuildContext context) {
-    final hour = DateTime.now().hour.toString().padLeft(2, '0');
-    final minute = DateTime.now().minute.toString().padLeft(2, '0');
+  State<_StatusBar> createState() => _StatusBarState();
+}
 
+class _StatusBarState extends State<_StatusBar> {
+  late String _currentTime;
+  late Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateTime();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _updateTime();
+    });
+  }
+
+  void _updateTime() {
+    final now = DateTime.now();
+    setState(() {
+      _currentTime = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            '$hour:$minute',
+            _currentTime,
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w300,

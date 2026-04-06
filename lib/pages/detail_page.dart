@@ -1,27 +1,17 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../routes/app_routes.dart';
+import 'package:provider/provider.dart';
+import '../models/moment.dart';
+import '../providers/moment_provider.dart';
+import 'editor_page.dart';
 
 class DetailPage extends StatefulWidget {
-  final bool hasImage;
-  final String title;
-  final String date;
-  final String mood;
-  final String content;
-  final List<String> tags;
+  final Moment moment;
 
   const DetailPage({
     super.key,
-    this.hasImage = true,
-    this.title = '春日漫步',
-    this.date = 'Wednesday / April 01 / 2026',
-    this.mood = '心情极佳',
-    this.content = '''今天天气意外地温柔，奥森公园的樱花已经开始有了凋落的迹象，微风拂过就是一场安静的雨。
-
-在湖边坐了很久，什么也没想，只是看着水波一圈圈荡开。手机里播放着巴赫的大提琴组曲，那种跨越时空的平静在空气中流淌。
-
-生活原本就不需要太多华丽的注脚，能感知到当下的风、当下的光，便是最大的奢侈。四月，请继续保持这份温柔。''',
-    this.tags = const ['# 独自旅行', '# 灵感记录'],
+    required this.moment,
   });
 
   @override
@@ -30,6 +20,26 @@ class DetailPage extends StatefulWidget {
 
 class _DetailPageState extends State<DetailPage> {
   bool _isLiked = false;
+
+  String get _formattedDate {
+    final d = widget.moment.createdAt;
+    final weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    final months = ['January', 'February', 'March', 'April', 'May', 'June',
+                    'July', 'August', 'September', 'October', 'November', 'December'];
+    return '${weekdays[d.weekday - 1]} / ${months[d.month - 1]} ${d.day.toString().padLeft(2, '0')} / ${d.year}';
+  }
+
+  IconData get _moodIcon {
+    if (widget.moment.moodValue < 33) return Icons.sentiment_dissatisfied_outlined;
+    if (widget.moment.moodValue < 66) return Icons.sentiment_neutral_outlined;
+    return Icons.sentiment_satisfied_alt_outlined;
+  }
+
+  Color get _moodColor {
+    if (widget.moment.moodValue < 33) return const Color(0xFF94A3B8);
+    if (widget.moment.moodValue < 66) return const Color(0xFF60A5FA);
+    return const Color(0xFFF59E0B);
+  }
 
   void _toggleLike() {
     setState(() {
@@ -92,19 +102,23 @@ class _DetailPageState extends State<DetailPage> {
   void _showDeleteConfirm() {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('确认删除'),
         content: const Text('确定要删除这篇记录吗？此操作不可撤销。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              Navigator.pop(context);
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final provider = context.read<MomentProvider>();
+              await provider.deleteMoment(widget.moment.id);
+              if (mounted) {
+                Navigator.pop(context);
+              }
             },
             child: Text('删除', style: TextStyle(color: Colors.red.shade400)),
           ),
@@ -119,17 +133,12 @@ class _DetailPageState extends State<DetailPage> {
       backgroundColor: Colors.white,
       body: Column(
         children: [
-          // 顶部沉浸式图片区域（可选）
-          if (widget.hasImage) _buildImageHeader(),
-
-          // 内容区域
+          if (widget.moment.hasImages) _buildImageHeader(),
           Expanded(
-            child: widget.hasImage
+            child: widget.moment.hasImages
                 ? _buildContentWithImage()
                 : _buildContentWithoutImage(),
           ),
-
-          // 底部快捷操作
           _buildBottomBar(),
         ],
       ),
@@ -141,21 +150,52 @@ class _DetailPageState extends State<DetailPage> {
       height: 400,
       child: Stack(
         children: [
-          // 图片
-          Container(
-            width: double.infinity,
-            height: double.infinity,
-            color: const Color(0xFFE2E8F0),
-            child: const Center(
-              child: Icon(
-                Icons.image_outlined,
-                size: 64,
-                color: Color(0xFF94A3B8),
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () => _openImageViewer(0),
+              child: PageView.builder(
+                itemCount: widget.moment.images.length,
+                itemBuilder: (context, index) {
+                  return Image.file(
+                    File(widget.moment.images[index]),
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        color: const Color(0xFFE2E8F0),
+                        child: const Center(
+                          child: Icon(
+                            Icons.image_outlined,
+                            size: 64,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
               ),
             ),
           ),
-
-          // 渐变遮罩
+          if (widget.moment.images.length > 1)
+            Positioned(
+              bottom: 16,
+              left: 0,
+              right: 0,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(widget.moment.images.length, (index) {
+                  return Container(
+                    width: 6,
+                    height: 6,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withOpacity(0.5),
+                    ),
+                  );
+                }),
+              ),
+            ),
           Positioned(
             bottom: 0,
             left: 0,
@@ -171,8 +211,6 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ),
           ),
-
-          // 返回按钮
           Positioned(
             top: MediaQuery.of(context).padding.top + 12,
             left: 24,
@@ -181,8 +219,6 @@ class _DetailPageState extends State<DetailPage> {
               () => Navigator.pop(context),
             ),
           ),
-
-          // 更多按钮
           Positioned(
             top: MediaQuery.of(context).padding.top + 12,
             right: 24,
@@ -225,12 +261,13 @@ class _DetailPageState extends State<DetailPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 利用负边距将内容覆盖到图片底部
           const SizedBox(height: 20),
           _buildHeader(),
           const SizedBox(height: 24),
           _buildArticle(),
-          const SizedBox(height: 48),
+          const SizedBox(height: 24),
+          if (widget.moment.hasLocation) _buildLocation(),
+          const SizedBox(height: 24),
           _buildTags(),
           const SizedBox(height: 48),
           _buildInteraction(),
@@ -249,7 +286,9 @@ class _DetailPageState extends State<DetailPage> {
           _buildHeader(),
           const SizedBox(height: 24),
           _buildArticle(),
-          const SizedBox(height: 48),
+          const SizedBox(height: 24),
+          if (widget.moment.hasLocation) _buildLocation(),
+          const SizedBox(height: 24),
           _buildTags(),
           const SizedBox(height: 48),
           _buildInteraction(),
@@ -267,7 +306,9 @@ class _DetailPageState extends State<DetailPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.title,
+                widget.moment.content.length > 50
+                    ? '${widget.moment.content.substring(0, 50)}...'
+                    : widget.moment.content,
                 style: const TextStyle(
                   fontSize: 30,
                   fontWeight: FontWeight.w300,
@@ -275,10 +316,12 @@ class _DetailPageState extends State<DetailPage> {
                   letterSpacing: -0.5,
                   height: 1.2,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 8),
               Text(
-                widget.date,
+                _formattedDate,
                 style: const TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w300,
@@ -296,18 +339,18 @@ class _DetailPageState extends State<DetailPage> {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                color: _moodColor.withOpacity(0.15),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(
-                Icons.sentiment_satisfied_alt_outlined,
+              child: Icon(
+                _moodIcon,
                 size: 28,
-                color: Color(0xFFF59E0B),
+                color: _moodColor,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              widget.mood,
+              widget.moment.moodLabel,
               style: const TextStyle(
                 fontSize: 9,
                 fontWeight: FontWeight.w300,
@@ -322,7 +365,7 @@ class _DetailPageState extends State<DetailPage> {
 
   Widget _buildArticle() {
     return Text(
-      widget.content,
+      widget.moment.content,
       style: const TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.w300,
@@ -332,11 +375,33 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
+  Widget _buildLocation() {
+    return Row(
+      children: [
+        const Icon(
+          Icons.location_on_outlined,
+          size: 14,
+          color: Color(0xFF94A3B8),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          widget.moment.location ?? '',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w300,
+            color: Color(0xFF94A3B8),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTags() {
+    if (widget.moment.tags.isEmpty) return const SizedBox.shrink();
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: widget.tags.map((tag) {
+      children: widget.moment.tags.map((tag) {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           decoration: BoxDecoration(
@@ -378,7 +443,6 @@ class _DetailPageState extends State<DetailPage> {
         const SizedBox(height: 24),
         Row(
           children: [
-            // 头像组
             SizedBox(
               width: 56,
               child: Stack(
@@ -386,19 +450,19 @@ class _DetailPageState extends State<DetailPage> {
                   _buildAvatar(0),
                   Positioned(
                     left: 20,
-                    child: _buildAvatar(1),
+                    child: _buildAvatarStatic(),
                   ),
                   Positioned(
                     left: 40,
-                    child: _buildAvatar(2, showMore: true, count: 12),
+                    child: _buildAvatarMore(count: 5),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 16),
-            const Text(
-              '他们也感到了这份平静...',
-              style: TextStyle(
+            Text(
+              widget.moment.hasImages ? '他们也感到了这份平静...' : '他们也在思考人生...',
+              style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w300,
                 color: Color(0xFF94A3B8),
@@ -410,27 +474,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _buildAvatar(int index, {bool showMore = false, int count = 0}) {
-    if (showMore) {
-      return Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: const Color(0xFFE2E8F0),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 2),
-        ),
-        child: Center(
-          child: Text(
-            '+$count',
-            style: const TextStyle(
-              fontSize: 8,
-              color: Color(0xFF64748B),
-            ),
-          ),
-        ),
-      );
-    }
+  Widget _buildAvatar(int index) {
     return Container(
       width: 32,
       height: 32,
@@ -447,6 +491,44 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
+  static Widget _buildAvatarStatic() {
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      child: const Icon(
+        Icons.person,
+        size: 16,
+        color: Color(0xFFCBD5E1),
+      ),
+    );
+  }
+
+  static Widget _buildAvatarMore({int count = 0}) {
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE2E8F0),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+      ),
+      child: Center(
+        child: Text(
+          '+$count',
+          style: const TextStyle(
+            fontSize: 8,
+            color: Color(0xFF64748B),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomBar() {
     return Container(
       height: 80,
@@ -455,15 +537,14 @@ class _DetailPageState extends State<DetailPage> {
         right: 32,
         bottom: MediaQuery.of(context).padding.bottom,
       ),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.9),
-        border: const Border(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
           top: BorderSide(color: Color(0xFFF1F5F9)),
         ),
       ),
       child: Row(
         children: [
-          // 输入框占位
           Expanded(
             child: Container(
               height: 40,
@@ -484,8 +565,22 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
           const SizedBox(width: 16),
-
-            // 点赞按钮
+          GestureDetector(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => EditorPage(editMoment: widget.moment),
+                ),
+              );
+            },
+            child: const Icon(
+              Icons.edit_outlined,
+              size: 24,
+              color: Color(0xFF94A3B8),
+            ),
+          ),
+          const SizedBox(width: 16),
           GestureDetector(
             onTap: _toggleLike,
             child: Icon(
@@ -495,13 +590,11 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
           const SizedBox(width: 16),
-
-            // 分享按钮
           GestureDetector(
             onTap: () {
-              Clipboard.setData(const ClipboardData(text: '分享内容'));
+              Clipboard.setData(ClipboardData(text: widget.moment.content));
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('链接已复制')),
+                const SnackBar(content: Text('内容已复制')),
               );
             },
             child: const Icon(
@@ -511,6 +604,89 @@ class _DetailPageState extends State<DetailPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openImageViewer(int initialIndex) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (context) => _FullScreenImageViewer(
+          images: widget.moment.images,
+          initialIndex: initialIndex,
+        ),
+      ),
+    );
+  }
+}
+
+class _FullScreenImageViewer extends StatefulWidget {
+  final List<String> images;
+  final int initialIndex;
+
+  const _FullScreenImageViewer({
+    required this.images,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_FullScreenImageViewer> createState() => _FullScreenImageViewerState();
+}
+
+class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
+  late PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: Text(
+          '${_currentIndex + 1} / ${widget.images.length}',
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+        centerTitle: true,
+      ),
+      body: PageView.builder(
+        controller: _pageController,
+        itemCount: widget.images.length,
+        onPageChanged: (index) => setState(() => _currentIndex = index),
+        itemBuilder: (context, index) {
+          return InteractiveViewer(
+            child: Center(
+              child: Image.file(
+                File(widget.images[index]),
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Icon(
+                  Icons.broken_image,
+                  color: Colors.white54,
+                  size: 64,
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

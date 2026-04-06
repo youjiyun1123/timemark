@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../models/moment.dart';
+import '../providers/moment_provider.dart';
 import '../routes/app_routes.dart';
 import 'detail_page.dart';
 import 'explore_page.dart';
@@ -14,8 +19,139 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  int _selectedDayIndex = 3;
+  late DateTime _selectedDate;
   int _selectedNavIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = DateTime.now();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<MomentProvider>().loadMoments();
+    });
+  }
+
+  int _getWeekIndex(DateTime date) {
+    final selected = DateTime(date.year, date.month, date.day);
+    final startOfWeek = selected.subtract(Duration(days: (selected.weekday - 1) % 7));
+    final diff = selected.difference(startOfWeek).inDays;
+    return diff.clamp(0, 6);
+  }
+
+  void _selectDayFromIndex(int index) {
+    final today = DateTime.now();
+    final selected = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+    final startOfWeek = selected.subtract(Duration(days: (selected.weekday - 1) % 7));
+    setState(() {
+      _selectedDate = startOfWeek.add(Duration(days: index));
+    });
+  }
+
+  void _selectDayFromDate(DateTime date) {
+    setState(() {
+      _selectedDate = date;
+    });
+  }
+
+  Future<void> _showExportDialog() async {
+    final provider = context.read<MomentProvider>();
+
+    return showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('备份管理'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('你可以将笔记导出为备份文件，以便在删除应用后恢复数据。'),
+            const SizedBox(height: 16),
+            Consumer<MomentProvider>(
+              builder: (context, provider, _) => Text(
+                '当前笔记数量: ${provider.moments.length} 篇',
+                style: const TextStyle(color: Color(0xFF64748B)),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: _BackupActionButton(
+                    icon: Icons.cloud_download_outlined,
+                    label: '导出备份',
+                    color: const Color(0xFF3B82F6),
+                    onTap: () async {
+                      Navigator.pop(context);
+                      final path = await provider.exportBackup();
+                      if (path != null && mounted) {
+                        final fileName = path.split('/').last.split('\\').last;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('备份已保存: $fileName'),
+                            backgroundColor: const Color(0xFF22C55E),
+                            behavior: SnackBarBehavior.floating,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _BackupActionButton(
+                    icon: Icons.cloud_upload_outlined,
+                    label: '恢复数据',
+                    color: const Color(0xFF10B981),
+                    onTap: () async {
+                      Navigator.pop(context);
+                      final result = await provider.importBackup();
+                      if (mounted) {
+                        if (result != null && result > 0) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('成功恢复 $result 篇笔记'),
+                              backgroundColor: const Color(0xFF22C55E),
+                              behavior: SnackBarBehavior.floating,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          );
+                        } else if (result == 0) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: const Text('没有需要恢复的笔记'),
+                              backgroundColor: const Color(0xFF94A3B8),
+                              behavior: SnackBarBehavior.floating,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          );
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: const Text('恢复失败，请检查文件格式'),
+                              backgroundColor: const Color(0xFFEF4444),
+                              behavior: SnackBarBehavior.floating,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭', style: TextStyle(color: Color(0xFF94A3B8))),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,52 +185,48 @@ class _HomePageState extends State<HomePage> {
             children: [
               const _StatusBar(),
               _Header(
+                selectedDate: _selectedDate,
                 onSearchTap: () {
                   Navigator.pushNamed(context, AppRoutes.search);
                 },
+                onExportTap: () => _showExportDialog(),
               ),
               _WeekCalendar(
-                selectedIndex: _selectedDayIndex,
-                onDaySelected: (index) {
-                  setState(() {
-                    _selectedDayIndex = index;
-                  });
-                },
+                selectedIndex: _getWeekIndex(_selectedDate),
+                selectedDate: _selectedDate,
+                onDaySelected: _selectDayFromIndex,
+                onCalendarTap: () => _showDatePicker(context),
               ),
               Expanded(
-                child: SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Column(
-                      children: const [
-                        SizedBox(height: 8),
-                        _MomentCardImage(
-                          imageUrl: 'https://modao.cc/agent-py/media/generated_images/2026-04-01/897bd00fa15445cda615258c3695f20a.jpg',
-                          title: '四月的第一天，阳光透过落地窗洒在深烘咖啡豆上。',
-                          time: '10:30 AM',
-                          mood: '18°C 晴',
-                          moodIcon: Icons.wb_sunny_outlined,
-                          likes: 12,
-                          tag: '#日常',
+                child: Consumer<MomentProvider>(
+                  builder: (context, provider, _) {
+                    if (provider.isLoading) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: Color(0xFF1E293B),
                         ),
-                        SizedBox(height: 32),
-                        _MomentCardQuote(
-                          quote: '"生活不是你活过的样子，而是你记住的样子。" 突然想起马尔克斯的这句话。在繁忙的工作间隙，给自己五分钟的呼吸时间。',
-                          time: '02:15 PM',
-                          mood: '平静',
-                          moodIcon: Icons.sentiment_satisfied_alt_outlined,
+                      );
+                    }
+
+                    final dayMoments = provider.getMomentsForDate(_selectedDate);
+
+                    if (dayMoments.isEmpty) {
+                      return _buildEmptyState();
+                    }
+
+                    return SingleChildScrollView(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 8),
+                            ...dayMoments.map((moment) => _buildMomentCard(moment)),
+                            const SizedBox(height: 120),
+                          ],
                         ),
-                        SizedBox(height: 32),
-                        _MomentCardImageText(
-                          imageUrl: 'https://modao.cc/agent-py/media/generated_images/2026-04-01/a2eef96a56bc4f3f8faa30fa557610da.jpg',
-                          content: '路边的野花在春雨后开得格外放肆，不需要观众，只为自己绽放。',
-                          location: '奥森公园北园',
-                          time: '04:45 PM',
-                        ),
-                        SizedBox(height: 120),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -104,7 +236,11 @@ class _HomePageState extends State<HomePage> {
             right: 24,
             child: _FloatingButton(
               onTap: () {
-                Navigator.pushNamed(context, AppRoutes.editor);
+                Navigator.pushNamed(
+                  context,
+                  AppRoutes.editor,
+                  arguments: {'selectedDate': _selectedDate},
+                );
               },
             ),
           ),
@@ -112,80 +248,184 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.edit_note_outlined,
+            size: 64,
+            color: const Color(0xFFE2E8F0),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            '这一天还没有记录',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w300,
+              color: Color(0xFF94A3B8),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '点击右下角按钮开始记录',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w300,
+              color: Color(0xFFE2E8F0),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMomentCard(Moment moment) {
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => DetailPage(moment: moment),
+          ),
+        );
+      },
+      child: moment.hasImages
+          ? (moment.hasLocation
+              ? Padding(
+                  padding: const EdgeInsets.only(bottom: 32),
+                  child: _MomentCardImageText(
+                    imagePath: moment.images.first,
+                    content: moment.content,
+                    location: moment.location ?? '',
+                    time: moment.formattedTime,
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 32),
+                  child: _MomentCardImage(
+                    imagePath: moment.images.first,
+                    title: moment.content,
+                    time: moment.formattedTime,
+                    mood: moment.weather ?? '24°C',
+                    moodIcon: _getMoodIcon(moment.moodValue),
+                    likes: 0,
+                    tag: moment.primaryTag,
+                  ),
+                ))
+          : Padding(
+              padding: const EdgeInsets.only(bottom: 32),
+              child: _MomentCardQuote(
+                quote: moment.content,
+                time: moment.formattedTime,
+                mood: moment.moodLabel,
+                moodIcon: _getMoodIcon(moment.moodValue),
+              ),
+            ),
+    );
+  }
+
+  IconData _getMoodIcon(double moodValue) {
+    if (moodValue < 33) return Icons.sentiment_dissatisfied_outlined;
+    if (moodValue < 66) return Icons.sentiment_neutral_outlined;
+    return Icons.sentiment_satisfied_alt_outlined;
+  }
+
+  Future<void> _showDatePicker(BuildContext context) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final clampedInitial = _selectedDate.isAfter(today) ? today : (_selectedDate.isBefore(DateTime(2020)) ? today : _selectedDate);
+
+    final date = await showDatePicker(
+      context: context,
+      initialDate: clampedInitial,
+      firstDate: DateTime(2020),
+      lastDate: today,
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: Color(0xFF1E293B),
+              onPrimary: Colors.white,
+              surface: Colors.white,
+              onSurface: Color(0xFF1E293B),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (date != null) {
+      _selectDayFromDate(date);
+    }
+  }
 }
 
-class _StatusBar extends StatelessWidget {
+class _StatusBar extends StatefulWidget {
   const _StatusBar();
 
   @override
-  Widget build(BuildContext context) {
-    final hour = DateTime.now().hour.toString().padLeft(2, '0');
-    final minute = DateTime.now().minute.toString().padLeft(2, '0');
+  State<_StatusBar> createState() => _StatusBarState();
+}
 
+class _StatusBarState extends State<_StatusBar> {
+  late String _currentTime;
+  late Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateTime();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _updateTime();
+    });
+  }
+
+  void _updateTime() {
+    final now = DateTime.now();
+    setState(() {
+      _currentTime = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          GestureDetector(
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const DetailPage(hasImage: true),
-                ),
-              );
-            },
-            child: Text(
-              '$hour:$minute',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w300,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              GestureDetector(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const DetailPage(hasImage: false),
-                    ),
-                  );
-                },
-                child: const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: Text(
-                    '🖼️',
-                    style: TextStyle(fontSize: 14),
-                  ),
-                ),
-              ),
-              const Icon(Icons.signal_cellular_alt, size: 14, color: Color(0xFF1E293B)),
-              const SizedBox(width: 4),
-              const Icon(Icons.wifi, size: 14, color: Color(0xFF1E293B)),
-              const SizedBox(width: 4),
-              const Icon(Icons.battery_full, size: 14, color: Color(0xFF1E293B)),
-            ],
-          ),
-        ],
+      child: Text(
+        _currentTime,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w300,
+          color: Color(0xFF1E293B),
+        ),
       ),
     );
   }
 }
 
 class _Header extends StatelessWidget {
+  final DateTime selectedDate;
   final VoidCallback onSearchTap;
+  final VoidCallback onExportTap;
 
-  const _Header({required this.onSearchTap});
+  const _Header({
+    required this.selectedDate,
+    required this.onSearchTap,
+    required this.onExportTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final year = now.year;
+    final year = selectedDate.year;
     final months = ['January', 'February', 'March', 'April', 'May', 'June',
                     'July', 'August', 'September', 'October', 'November', 'December'];
     final weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -196,8 +436,8 @@ class _Header extends StatelessWidget {
       chineseYear += digits[int.parse(year.toString()[i])];
     }
 
-    final month = months[now.month - 1];
-    final weekday = weekdays[now.weekday - 1];
+    final month = months[selectedDate.month - 1];
+    final weekday = weekdays[selectedDate.weekday - 1];
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -219,7 +459,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                '$month ${now.day.toString().padLeft(2, '0')} / $weekday'
+                '$month ${selectedDate.day.toString().padLeft(2, '0')} / $weekday'
                     .toUpperCase(),
                 style: const TextStyle(
                   fontSize: 10,
@@ -230,16 +470,32 @@ class _Header extends StatelessWidget {
               ),
             ],
           ),
-          GestureDetector(
-            onTap: onSearchTap,
-            child: const Padding(
-              padding: EdgeInsets.all(8.0),
-              child: Icon(
-                Icons.search,
-                size: 24,
-                color: Color(0xFF94A3B8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GestureDetector(
+                onTap: onExportTap,
+                child: const Padding(
+                  padding: EdgeInsets.all(8.0),
+                  child: Icon(
+                    Icons.backup_outlined,
+                    size: 24,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
               ),
-            ),
+              GestureDetector(
+                onTap: onSearchTap,
+                child: const Padding(
+                  padding: EdgeInsets.all(8.0),
+                  child: Icon(
+                    Icons.search,
+                    size: 24,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -249,96 +505,128 @@ class _Header extends StatelessWidget {
 
 class _WeekCalendar extends StatelessWidget {
   final int selectedIndex;
+  final DateTime selectedDate;
   final ValueChanged<int> onDaySelected;
+  final VoidCallback onCalendarTap;
 
   const _WeekCalendar({
     required this.selectedIndex,
+    required this.selectedDate,
     required this.onDaySelected,
+    required this.onCalendarTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final selected = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
+    final startOfWeek = selected.subtract(Duration(days: (selected.weekday - 1) % 7));
+
     final days = List.generate(7, (i) {
-      final date = now.subtract(Duration(days: 3 - i));
-      return {
+      final date = startOfWeek.add(Duration(days: i));
+      return <String, dynamic>{
         'day': date.day.toString(),
         'weekday': ['日', '一', '二', '三', '四', '五', '六'][date.weekday % 7],
         'month': date.month.toString(),
+        'date': date,
+        'isToday': date.isAtSameMomentAs(today),
       };
     });
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
         decoration: BoxDecoration(
           color: const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(20),
         ),
         child: Row(
-          children: List.generate(7, (index) {
-            final isSelected = index == selectedIndex;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () => onDaySelected(index),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  transform: Matrix4.identity()..scale(isSelected ? 1.1 : 1.0),
-                  child: Column(
-                    children: [
-                      Text(
-                        days[index]['month']!,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w300,
-                          color: isSelected
-                              ? const Color(0xFFE2E8F0)
-                              : const Color(0xFF94A3B8),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? const Color(0xFF1E293B)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          days[index]['weekday']!,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: isSelected
-                                ? FontWeight.w400
-                                : FontWeight.w300,
-                            color: isSelected
-                                ? Colors.white
-                                : const Color(0xFF94A3B8),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        days[index]['day']!,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w300,
-                          color: isSelected
-                              ? const Color(0xFFE2E8F0)
-                              : const Color(0xFF94A3B8),
-                        ),
-                      ),
-                    ],
-                  ),
+          children: [
+            GestureDetector(
+              onTap: onCalendarTap,
+              child: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B).withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.calendar_month_outlined,
+                  size: 20,
+                  color: Color(0xFF94A3B8),
                 ),
               ),
-            );
-          }),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Row(
+                children: List.generate(7, (index) {
+                  final isSelected = index == selectedIndex;
+                  return Expanded(
+                    child: GestureDetector(
+                      onTap: () => onDaySelected(index),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        transform: Matrix4.identity()..scale(isSelected ? 1.1 : 1.0),
+                        child: Column(
+                          children: [
+                            Text(
+                              days[index]['month']?.toString() ?? '',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w300,
+                                color: isSelected
+                                    ? const Color(0xFFE2E8F0)
+                                    : const Color(0xFF94A3B8),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0xFF1E293B)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                days[index]['weekday']?.toString() ?? '',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w400
+                                      : FontWeight.w300,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : const Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              days[index]['day']?.toString() ?? '',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w300,
+                                color: isSelected
+                                    ? const Color(0xFFE2E8F0)
+                                    : const Color(0xFF94A3B8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -346,7 +634,7 @@ class _WeekCalendar extends StatelessWidget {
 }
 
 class _MomentCardImage extends StatelessWidget {
-  final String imageUrl;
+  final String imagePath;
   final String title;
   final String time;
   final String mood;
@@ -355,7 +643,7 @@ class _MomentCardImage extends StatelessWidget {
   final String tag;
 
   const _MomentCardImage({
-    required this.imageUrl,
+    required this.imagePath,
     required this.title,
     required this.time,
     required this.mood,
@@ -377,8 +665,8 @@ class _MomentCardImage extends StatelessWidget {
                 aspectRatio: 4 / 3,
                 child: Container(
                   color: const Color(0xFFF1F5F9),
-                  child: Image.network(
-                    imageUrl,
+                  child: Image.file(
+                    File(imagePath),
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) {
                       return Container(
@@ -387,18 +675,6 @@ class _MomentCardImage extends StatelessWidget {
                           child: Icon(
                             Icons.image_outlined,
                             size: 48,
-                            color: Color(0xFFCBD5E1),
-                          ),
-                        ),
-                      );
-                    },
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return Container(
-                        color: const Color(0xFFF1F5F9),
-                        child: const Center(
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
                             color: Color(0xFFCBD5E1),
                           ),
                         ),
@@ -575,13 +851,13 @@ class _MomentCardQuote extends StatelessWidget {
 }
 
 class _MomentCardImageText extends StatelessWidget {
-  final String imageUrl;
+  final String imagePath;
   final String content;
   final String location;
   final String time;
 
   const _MomentCardImageText({
-    required this.imageUrl,
+    required this.imagePath,
     required this.content,
     required this.location,
     required this.time,
@@ -599,8 +875,8 @@ class _MomentCardImageText extends StatelessWidget {
               aspectRatio: 1,
               child: Container(
                 color: const Color(0xFFF1F5F9),
-                child: Image.network(
-                  imageUrl,
+                child: Image.file(
+                  File(imagePath),
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) {
                     return Container(
@@ -609,18 +885,6 @@ class _MomentCardImageText extends StatelessWidget {
                         child: Icon(
                           Icons.image_outlined,
                           size: 32,
-                          color: Color(0xFFCBD5E1),
-                        ),
-                      ),
-                    );
-                  },
-                  loadingBuilder: (context, child, loadingProgress) {
-                    if (loadingProgress == null) return child;
-                    return Container(
-                      color: const Color(0xFFF1F5F9),
-                      child: const Center(
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
                           color: Color(0xFFCBD5E1),
                         ),
                       ),
@@ -747,7 +1011,8 @@ class _BottomNavBar extends StatelessWidget {
           final item = items[index];
           return GestureDetector(
             onTap: () {
-              debugPrint('底部导航: ${items[index]['label']}');
+              // ignore: avoid_print
+              print('底部导航: ${items[index]['label']}');
               onTap?.call(index);
             },
             behavior: HitTestBehavior.opaque,
@@ -779,6 +1044,50 @@ class _BottomNavBar extends StatelessWidget {
             ),
           );
         }),
+        ),
+      ),
+    );
+  }
+}
+
+class _BackupActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _BackupActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color.withOpacity(0.1),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 28, color: color),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

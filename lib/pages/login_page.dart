@@ -39,6 +39,16 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
+    // 验证用户名和密码
+    if (username != 'youjiyun') {
+      _showError('用户名不存在');
+      return;
+    }
+    if (password != '123456') {
+      _showError('密码错误');
+      return;
+    }
+
     Navigator.pushReplacementNamed(context, AppRoutes.home);
   }
 

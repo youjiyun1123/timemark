@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 class ExplorePage extends StatelessWidget {
@@ -36,37 +37,48 @@ class ExplorePage extends StatelessWidget {
   }
 }
 
-class _StatusBar extends StatelessWidget {
+class _StatusBar extends StatefulWidget {
   const _StatusBar();
 
   @override
-  Widget build(BuildContext context) {
-    final hour = DateTime.now().hour.toString().padLeft(2, '0');
-    final minute = DateTime.now().minute.toString().padLeft(2, '0');
+  State<_StatusBar> createState() => _StatusBarState();
+}
 
+class _StatusBarState extends State<_StatusBar> {
+  late String _currentTime;
+  late Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateTime();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _updateTime());
+  }
+
+  void _updateTime() {
+    final now = DateTime.now();
+    setState(() {
+      _currentTime = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            '$hour:$minute',
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w300,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const Row(
-            children: [
-              Icon(Icons.signal_cellular_alt, size: 14, color: Color(0xFF1E293B)),
-              SizedBox(width: 4),
-              Icon(Icons.wifi, size: 14, color: Color(0xFF1E293B)),
-              SizedBox(width: 4),
-              Icon(Icons.battery_full, size: 14, color: Color(0xFF1E293B)),
-            ],
-          ),
-        ],
+      child: Text(
+        _currentTime,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w300,
+          color: Color(0xFF1E293B),
+        ),
       ),
     );
   }

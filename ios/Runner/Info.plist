@@ -45,5 +45,16 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- 相机权限 -->
+	<key>NSCameraUsageDescription</key>
+	<string>需要相机权限来拍照记录生活</string>
+	<!-- 相册权限 -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>需要相册权限来选择照片</string>
+	<!-- 定位权限 -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>需要位置权限来记录当前位置</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>需要位置权限来记录当前位置</string>
 </dict>
 </plist>

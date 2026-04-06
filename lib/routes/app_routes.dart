@@ -7,6 +7,7 @@ import '../pages/profile_page.dart';
 import '../pages/editor_page.dart';
 import '../pages/search_page.dart';
 import '../pages/detail_page.dart';
+import '../models/moment.dart';
 
 class AppRoutes {
   static const String splash = '/';
@@ -34,12 +35,17 @@ class AppRoutes {
       case profile:
         return MaterialPageRoute(builder: (_) => const ProfilePage());
       case editor:
-        return MaterialPageRoute(builder: (_) => const EditorPage(), fullscreenDialog: true);
+        final args = settings.arguments as Map<String, dynamic>?;
+        final selectedDate = args?['selectedDate'] as DateTime?;
+        return MaterialPageRoute(
+          builder: (_) => EditorPage(selectedDate: selectedDate),
+          fullscreenDialog: true,
+        );
       case search:
         return MaterialPageRoute(builder: (_) => const SearchPage(), fullscreenDialog: true);
       case detail:
-        final hasImage = settings.arguments as bool? ?? true;
-        return MaterialPageRoute(builder: (_) => DetailPage(hasImage: hasImage));
+        final moment = settings.arguments as Moment;
+        return MaterialPageRoute(builder: (_) => DetailPage(moment: moment));
       default:
         return MaterialPageRoute(
           builder: (_) => Scaffold(
